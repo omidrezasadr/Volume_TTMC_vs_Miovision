@@ -166,7 +166,7 @@ To replicate the full analysis, please contact the City of Toronto, **Transporta
 
 ------------------------------------------------------------------------
 
-**Software:** RStudio (version 4.6.2)
+**Software:** R (version 4.6.2)
 
 ------------------------------------------------------------------------
 
