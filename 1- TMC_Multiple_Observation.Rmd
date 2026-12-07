@@ -1,0 +1,44 @@
+
+Output of these codes: "TMC_Multiple_Observation.csv"
+
+```{r}
+library(dplyr)
+library(readr)
+```
+
+```{r}
+tmc1 <- read_csv("Raw Data/raw-data-2010-2019.csv")
+tmc2 <- read_csv("Raw Data/raw-data-2020-2029.csv")
+```
+
+Obtaining 2019+ data TMC
+
+```{r}
+tmc3 <- tmc1 %>% filter(count_date >= as.Date("2019-01-01"))
+tmc4 <- tmc2 %>% filter(count_date <= as.Date("2024-05-20"))
+tmc5 <- tmc1 %>% filter(count_date >= as.Date("2016-01-01"))
+
+tmc<-rbind(tmc3, tmc4)
+tmc$`_id`<-seq(1:200281)
+write.csv(tmc, "TMC_2019_2024.csv", row.names=FALSE)
+
+tmc6<-rbind(tmc5, tmc2)
+tmc6$`_id`<-seq(1:281965)
+write.csv(tmc6, "TMC_2016_2024.csv", row.names=FALSE)
+```
+
+Filtering for Multiple Observations
+
+```{r}
+tmc_multiple <- tmc %>% group_by(location_id) %>% mutate(days = n_distinct(count_date))
+tmc_multiple <- tmc_multiple %>% filter(days>=2)
+```
+
+Edit ID column
+
+```{r}
+tmc_multiple$`_id`<-seq(1:135372)
+tmc_multiple <- tmc_multiple %>% mutate(date_only = as.Date(count_date))
+
+write.csv(tmc_multiple, "TMC_Multiple_Observation.csv", row.names=FALSE)
+```

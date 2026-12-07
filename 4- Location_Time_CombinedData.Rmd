@@ -1,0 +1,62 @@
+
+Output of these codes: "Location_Time_CombinedData.csv"
+
+```{r}
+library(dplyr)
+library(readr)
+```
+
+```{r}
+TMC <- read_csv("C:/Users/chaan/Documents/Volume Project/TMC Data/TMC_Reformatted.csv")
+TMC$Location_TMC[TMC$location_id_TMC == 4044] <- "KENNEDY RD AT LAWRENCE AVE E"
+TMC$Location_TMC[TMC$location_id_TMC == 4636] <- "KING ST AT YONGE ST (PX 31)"
+TMC$Location_TMC[TMC$location_id_TMC == 5076] <- "QUEEN ST AT RIVER ST (PX 174)"
+TMC$Location_TMC[TMC$location_id_TMC == 5399] <- "BATHURST ST AT BLOOR ST W (PX 321)"
+TMC$Location_TMC[TMC$location_id_TMC == 5516] <- "DON MILLS RD AT GATEWAY BLVD S & OVERLEA BLVD"
+TMC$Location_TMC[TMC$location_id_TMC == 5919] <- "AVENUE RD AT DUPONT ST"
+TMC$Location_TMC[TMC$location_id_TMC == 6047] <- "BLOOR ST W AT RUNNYMEDE RD (PX 331)"
+TMC$Location_TMC[TMC$location_id_TMC == 6155] <- "BAY ST AT QUEEN ST W"
+TMC$location_id_TMC <- as.numeric(TMC$location_id_TMC)
+```
+
+```{r}
+miovision <- read_csv("C:/Users/chaan/Documents/Volume Project/Miovision/miovision_for_TMC.csv")
+```
+
+Combining Datasets
+
+```{r}
+volume <- bind_rows(TMC,miovision)
+volume <- volume[, c("data", "location_id_TMC","intersection_uid_mio","Location_TMC", "Location_Mio", "Longitude_TMC", 
+                     "Latitude_TMC", "Longitude_Mio", "Latitude_Mio", "PX", "count_date", "time_start", "time_end",
+                     "n_cars_r", "n_cars_t","n_cars_l", "n_cars_u", 
+                     "s_cars_r", "s_cars_t","s_cars_l", "s_cars_u",	
+                     "e_cars_r", "e_cars_t","e_cars_l", "e_cars_u", 
+                     "w_cars_r", "w_cars_t","w_cars_l", "w_cars_u",
+                     "n_truck_r",	"n_truck_t",	"n_truck_l", "n_truck_u",	
+                     "s_truck_r",	"s_truck_t",	"s_truck_l", "s_truck_u",
+                     "e_truck_r",	"e_truck_t",	"e_truck_l", "e_truck_u",	
+                     "w_truck_r",	"w_truck_t",	"w_truck_l", "w_truck_u",
+                     "sb_bus_r",	"sb_bus_t",	"sb_bus_l",	
+                     "nb_bus_r",	"nb_bus_t",	"nb_bus_l",	
+                     "eb_bus_r",	"eb_bus_t",	"eb_bus_l",
+                     "wb_bus_r", "wb_bus_t",	"wb_bus_l",	
+                     "n_peds",	"s_peds", "e_peds",	"w_peds",	
+                     "n_bike",	"s_bike",	"e_bike",	"w_bike",	
+                     "n_other", "s_other", "e_other",	"w_other")]
+volume$data[volume$data == "tmc_hourly"] <- "TMC"
+```
+
+```{r}
+write.csv(volume, "Location_CombinedData.csv", row.names=FALSE)
+```
+
+Finding Duplicate Dates for Locations
+
+```{r}
+duplicates <- volume[duplicated(volume[c("location_id_TMC", "time_start")]) | duplicated(volume[c("location_id_TMC", "time_start")], fromLast = TRUE), ]
+```
+
+```{r}
+write.csv(duplicates, "Location_Time_CombinedData.csv", row.names=FALSE)
+```

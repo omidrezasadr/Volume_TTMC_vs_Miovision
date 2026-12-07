@@ -1,0 +1,270 @@
+
+Output of these codes: "miovision_for_TMC.csv"
+
+```{r}
+library(readr)
+library(tidyverse)
+library(ggplot2)
+library(here)
+library(lubridate)
+library(timetk)
+library(scales)
+library(reshape2)
+library(tidyr)
+library(dplyr)
+library(readxl)
+```
+
+```{r}
+miovision <- read_csv("Raw Data/miovision_tmu_tmc.csv")
+options(digits=15)
+```
+
+Location subset
+
+```{r}
+miovision_location <- subset(miovision, intersection_uid == 1|
+                               intersection_uid == 3|
+                               intersection_uid == 4|
+                               intersection_uid == 5|
+                               intersection_uid == 6|
+                               intersection_uid == 7|
+                               intersection_uid == 8|
+                               intersection_uid == 9|
+                               intersection_uid == 10|
+                               intersection_uid == 12|
+                               intersection_uid == 15|
+                               intersection_uid == 17|
+                               intersection_uid == 18|
+                               intersection_uid == 20|
+                               intersection_uid == 22|
+                               intersection_uid == 23|
+                               intersection_uid == 24|
+                               intersection_uid == 25|
+                               intersection_uid == 29|
+                               intersection_uid == 31|
+                               intersection_uid == 33|
+                               intersection_uid == 34|
+                               intersection_uid == 35|
+                               intersection_uid == 36|
+                               intersection_uid == 37|
+                               intersection_uid == 38|
+                               intersection_uid == 39|
+                               intersection_uid == 40|
+                               intersection_uid == 41|
+                               intersection_uid == 42|
+                               intersection_uid == 43|
+                               intersection_uid == 44|
+                               intersection_uid == 46|
+                               intersection_uid == 47|
+                               intersection_uid == 48|
+                               intersection_uid == 49|
+                               intersection_uid == 50|
+                               intersection_uid == 51|
+                               intersection_uid == 52|
+                               intersection_uid == 53|
+                               intersection_uid == 54|
+                               intersection_uid == 55|
+                               intersection_uid == 56|
+                               intersection_uid == 57|
+                               intersection_uid == 58|
+                               intersection_uid == 60|
+                               intersection_uid == 62|
+                               intersection_uid == 64|
+                               intersection_uid == 65|
+                               intersection_uid == 67|
+                               intersection_uid == 68|
+                               intersection_uid == 69|
+                               intersection_uid == 70|
+                               intersection_uid == 71|
+                               intersection_uid == 72|
+                               intersection_uid == 73|
+                               intersection_uid == 74|
+                               intersection_uid == 76|
+                               intersection_uid == 77|
+                               intersection_uid == 80|
+                               intersection_uid == 81|
+                               intersection_uid == 82|
+                               intersection_uid == 83|
+                               intersection_uid == 84|
+                               intersection_uid == 85|
+                               intersection_uid == 86|
+                               intersection_uid == 87|
+                               intersection_uid == 88|
+                               intersection_uid == 90|
+                               intersection_uid == 92|
+                               intersection_uid == 96|
+                               intersection_uid == 98|
+                               intersection_uid == 100|
+                               intersection_uid == 101|
+                               intersection_uid == 102|
+                               intersection_uid == 103|
+                               intersection_uid == 104|
+                               intersection_uid == 107)
+```
+
+Split by vehicle subsets
+
+```{r}
+table (miovision_location$road_user)
+miovision_cyclist <- subset(miovision_location, road_user == "Cyclist")
+miovision_peds <- subset(miovision_location, road_user == "Pedestrian")
+miovision_light <- subset(miovision_location, road_user == "Light Vehicles")
+miovision_other <- subset(miovision_location, road_user == "All Other Motor Vehicles")
+miovision_truck <- subset(miovision_location, road_user == "Trucks")
+```
+
+Reformatting Cyclist data
+
+```{r}
+miovision_cyclist$road_user<-NULL
+miovision_cyclist$movement<-NULL
+RE_miovision_cyclist <- spread(miovision_cyclist, key = leg, value = volume)
+colnames(RE_miovision_cyclist) <- c("intersection_uid", 
+                                           "time_start", 
+                                           "e_bike",
+                                           "n_bike",
+                                           "s_bike",
+                                           "w_bike")
+```
+
+Reformatting Pedestrian data
+
+```{r}
+miovision_peds$road_user<-NULL
+RE_miovision_peds <- miovision_peds %>% pivot_wider(names_from = c(leg, movement), values_from = volume)
+
+RE_miovision_peds <- RE_miovision_peds %>% mutate (ex_peds=E_Clockwise+`E_Counter Clockwise`)
+RE_miovision_peds <- RE_miovision_peds %>% mutate (nx_peds=N_Clockwise+`N_Counter Clockwise`)
+RE_miovision_peds <- RE_miovision_peds %>% mutate (sx_peds=S_Clockwise+`S_Counter Clockwise`)
+RE_miovision_peds <- RE_miovision_peds %>% mutate (wx_peds=W_Clockwise+`W_Counter Clockwise`)
+
+RE_miovision_peds$E_Clockwise<-NULL
+RE_miovision_peds$N_Clockwise<-NULL
+RE_miovision_peds$S_Clockwise<-NULL
+RE_miovision_peds$W_Clockwise<-NULL
+RE_miovision_peds$`E_Counter Clockwise`<-NULL
+RE_miovision_peds$`N_Counter Clockwise`<-NULL
+RE_miovision_peds$`S_Counter Clockwise`<-NULL
+RE_miovision_peds$`W_Counter Clockwise`<-NULL
+
+colnames(RE_miovision_peds) <- c("intersection_uid", 
+                                       "time_start", 
+                                       "e_peds",
+                                       "n_peds",
+                                       "s_peds",
+                                       "w_peds")
+```
+
+Reformatting Light Vehicles data
+
+```{r}
+miovision_light$road_user<-NULL
+RE_miovision_light <- miovision_light %>% pivot_wider(names_from = c(leg, movement), values_from = volume)
+colnames(RE_miovision_light) <- c("intersection_uid", 
+                                 "time_start", 
+                                 "e_cars_l",
+                                 "e_cars_r",
+                                 "e_cars_t",
+                                 "e_cars_u",
+                                 "n_cars_l",
+                                 "n_cars_r",
+                                 "n_cars_t",
+                                 "n_cars_u",
+                                 "s_cars_l",
+                                 "s_cars_r",
+                                 "s_cars_t",
+                                 "s_cars_u",
+                                 "w_cars_l",
+                                 "w_cars_r",
+                                 "w_cars_t",
+                                 "w_cars_u")
+```
+
+Reformatting Truck data
+
+```{r}
+miovision_truck$road_user<-NULL
+RE_miovision_truck <- miovision_truck %>% pivot_wider(names_from = c(leg, movement), values_from = volume)
+colnames(RE_miovision_truck) <- c("intersection_uid", 
+                                  "time_start", 
+                                  "n_truck_t",
+                                  "s_truck_t",
+                                  "n_truck_r",
+                                  "s_truck_r",
+                                  "n_truck_l",
+                                  "e_truck_l",
+                                  "s_truck_u",
+                                  "e_truck_r",
+                                  "n_truck_u",
+                                  "w_truck_r",
+                                  "w_truck_t",
+                                  "w_truck_l",
+                                  "e_truck_t",
+                                  "s_truck_l",
+                                  "w_truck_u",
+                                  "e_truck_u")
+```
+
+Reformatting Other Vehicles data
+
+```{r}
+miovision_other$road_user<-NULL
+RE_miovision_other <- miovision_other %>% pivot_wider(names_from = c(leg, movement), values_from = volume)
+RE_miovision_other <- RE_miovision_other %>% mutate (e_other=E_Right+E_Left+E_Through+`E_U-Turn`)
+RE_miovision_other <- RE_miovision_other %>% mutate (n_other=N_Right+N_Left+N_Through+`N_U-Turn`)
+RE_miovision_other <- RE_miovision_other %>% mutate (s_other=S_Right+S_Left+S_Through+`S_U-Turn`)
+RE_miovision_other <- RE_miovision_other %>% mutate (w_other=W_Right+W_Left+W_Through+`W_U-Turn`)
+RE_miovision_other$N_Right <- NULL
+RE_miovision_other$N_Through <- NULL
+RE_miovision_other$S_Left <- NULL
+RE_miovision_other$N_Left <- NULL
+RE_miovision_other$S_Right <- NULL
+RE_miovision_other$S_Through <- NULL
+RE_miovision_other$E_Left <- NULL
+RE_miovision_other$`N_U-Turn` <- NULL
+RE_miovision_other$E_Right <- NULL
+RE_miovision_other$`S_U-Turn` <- NULL
+RE_miovision_other$`E_U-Turn` <- NULL
+RE_miovision_other$W_Left <- NULL
+RE_miovision_other$W_Right <- NULL
+RE_miovision_other$W_Through <- NULL
+RE_miovision_other$E_Through <- NULL
+RE_miovision_other$`W_U-Turn` <- NULL
+colnames(RE_miovision_other) <- c("intersection_uid", 
+                                  "time_start", 
+                                  "e_other",
+                                  "n_other",
+                                  "s_other",
+                                  "w_other")
+```
+
+Combining Datasets
+
+```{r}
+miovision_reformatted <- merge(RE_miovision_light, RE_miovision_truck, by= c("intersection_uid", "time_start"))
+miovision_reformatted <- merge(miovision_reformatted, RE_miovision_cyclist, by= c("intersection_uid", "time_start"), all=TRUE)
+miovision_reformatted <- merge(miovision_reformatted, RE_miovision_peds, by=c("intersection_uid", "time_start"), all=TRUE)
+miovision_reformatted <- merge(miovision_reformatted, RE_miovision_other, by= c("intersection_uid", "time_start"), all=TRUE)
+
+miovision_reformatted <- miovision_reformatted %>% 
+	rename(intersection_uid_mio=intersection_uid)
+```
+
+```{r}
+location_info <- read_excel("location_info.xlsx")
+miovision_reformatted1 <- merge(miovision_reformatted, location_info, by = "intersection_uid_mio", all.x = TRUE)
+```
+
+```{r}
+miovision_reformatted1$time_start <- as.POSIXct(miovision_reformatted1$time_start)
+miovision_reformatted1$time_end <- miovision_reformatted1$time_start + 3600
+miovision_reformatted1$count_date <- as.Date(miovision_reformatted1$time_start) 
+
+miovision_reformatted1 <- miovision_reformatted1 %>% 
+	mutate(data="Miovision")
+```
+
+```{r}
+write.csv(miovision_reformatted1, "miovision_for_TMC.csv", row.names=FALSE)
+```

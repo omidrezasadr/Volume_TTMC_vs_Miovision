@@ -1,0 +1,186 @@
+
+Output of these codes: "TMC_Reformatted.csv"
+
+```{r}
+library(readr)
+library(dplyr)
+library(lubridate)
+library(readxl)
+```
+
+```{r}
+tmc_multiple <- read_csv("TMC_Multiple_Observation.csv")
+
+# Subset of common locations ####
+tmc_location <- subset(tmc_multiple, location_id == 4140|
+                       location_id == 4471|
+                       location_id == 5046|
+                       location_id == 5396|
+                       location_id == 4162|
+                       location_id == 4208|
+                       location_id == 4241|
+                       location_id == 4124|
+                       location_id == 4139|
+                       location_id == 4177|
+                       location_id == 5701|
+                       location_id == 4209|
+                       location_id == 4636|
+                       location_id == 4242|
+                       location_id == 5397|
+                       location_id == 4179|
+                       location_id == 6155|
+                       location_id == 4675|
+                       location_id == 5047|
+                       location_id == 5707|
+                       location_id == 4189|
+                       location_id == 5813|
+                       location_id == 4513|
+                       location_id == 5334|
+                       location_id == 5637|
+                       location_id == 4383|
+                       location_id == 5645|
+                       location_id == 4861|
+                       location_id == 4895|
+                       location_id == 5705|
+                       location_id == 5311|
+                       location_id == 4032|
+                       location_id == 4288|
+                       location_id == 4901|
+                       location_id == 4465|
+                       location_id == 4929|
+                       location_id == 4710|
+                       location_id == 6047|
+                       location_id == 5973|
+                       location_id == 4928|
+                       location_id == 4117|
+                       location_id == 4292|
+                       location_id == 5516|
+                       location_id == 5704|
+                       location_id == 5666|
+                       location_id == 4997|
+                       location_id == 4024|
+                       location_id == 4661|
+                       location_id == 29079|
+                       location_id == 4075|
+                       location_id == 4491|
+                       location_id == 5889|
+                       location_id == 5075|
+                       location_id == 5076|
+                       location_id == 5992|
+                       location_id == 4543|
+                       location_id == 4649|
+                       location_id == 4042|
+                       location_id == 38021|
+                       location_id == 4897|
+                       location_id == 4044|
+                       location_id == 4253|
+                       location_id == 4952|
+                       location_id == 5016|
+                       location_id == 4047|
+                       location_id == 5335|
+                       location_id == 5078|
+                       location_id == 5216|
+                       location_id == 4180|
+                       location_id == 4142|
+                       location_id == 5919|
+                       location_id == 5891|
+                       location_id == 5399|
+                       location_id == 5888|
+                       location_id == 4138|
+                       location_id == 41770|
+                       location_id == 4483|
+                       location_id == 5389)
+```
+
+Converting time intervals from 15min to 1h
+Then, filtering for complete hourly data (4 intervals per hour) and summing the counts for each hour.
+
+```{r}
+tmc_location$time_end <- as.POSIXct(tmc_location$time_end)
+tmc_location$time_start <- as.POSIXct(tmc_location$time_start)
+
+tmc_location$start_hour<-floor_date(tmc_location$time_start, "hour")
+
+tmc_location <- tmc_location %>% 
+	mutate(minute_interval = floor(minute(time_start) / 15) * 15, interval_start = start_hour + minutes(minute_interval))
+
+interval_counts <- tmc_location %>%
+  group_by(count_id, count_date, location_id, location, lng, lat, centreline_id, centreline_type, px, start_hour) %>%
+  summarise(interval_count = n_distinct(interval_start)) %>% 
+  filter(interval_count == 4) %>% 
+  select(-interval_count)
+
+tmc_location_filtered <- tmc_location %>%
+  inner_join(interval_counts, by = c("count_id", "count_date", "location_id", "location", "lng", "lat", "centreline_id", "centreline_type", "px", "start_hour"))
+
+value_cols <- names(tmc_location_filtered)[12:59]
+
+tmc_hourly <- tmc_location_filtered %>% 
+group_by(count_id,count_date,location_id,location,lng,lat,centreline_id,centreline_type,px,start_hour) %>%
+  summarise(across(all_of(value_cols), sum, na.rm = TRUE)) %>% 
+  ungroup()
+```
+
+Correcting Columns
+
+```{r}
+tmc_hourly$time_end <- tmc_hourly$start_hour + 3600
+tmc_hourly <- tmc_hourly %>% mutate(data="tmc_hourly")
+tmc_hourly <- tmc_hourly %>% rename(time_start=start_hour)
+tmc_hourly <- tmc_hourly %>% rename(location_id_TMC=location_id)
+tmc_hourly <- tmc_hourly %>% rename(Location_TMC=location)
+tmc_hourly <- tmc_hourly %>% rename(Latitude_TMC=lat)
+tmc_hourly <- tmc_hourly %>% rename(Longitude_TMC=lng)
+tmc_hourly <- tmc_hourly %>% rename(PX=px)
+tmc_hourly <- tmc_hourly %>% rename(n_cars_r=sb_cars_r)
+tmc_hourly <- tmc_hourly %>% rename(n_cars_t=sb_cars_t)
+tmc_hourly <- tmc_hourly %>% rename(n_cars_l=sb_cars_l)
+tmc_hourly <- tmc_hourly %>% rename(s_cars_r=nb_cars_r)
+tmc_hourly <- tmc_hourly %>% rename(s_cars_t=nb_cars_t)
+tmc_hourly <- tmc_hourly %>% rename(s_cars_l=nb_cars_l)
+tmc_hourly <- tmc_hourly %>% rename(e_cars_r=wb_cars_r)
+tmc_hourly <- tmc_hourly %>% rename(e_cars_t=wb_cars_t)
+tmc_hourly <- tmc_hourly %>% rename(e_cars_l=wb_cars_l)
+tmc_hourly <- tmc_hourly %>% rename(w_cars_r=eb_cars_r)
+tmc_hourly <- tmc_hourly %>% rename(w_cars_t=eb_cars_t)
+tmc_hourly <- tmc_hourly %>% rename(w_cars_l=eb_cars_l)
+tmc_hourly <- tmc_hourly %>% rename(n_truck_r=sb_truck_r)
+tmc_hourly <- tmc_hourly %>% rename(n_truck_t=sb_truck_t)
+tmc_hourly <- tmc_hourly %>% rename(n_truck_l=sb_truck_l)
+tmc_hourly <- tmc_hourly %>% rename(s_truck_r=nb_truck_r)
+tmc_hourly <- tmc_hourly %>% rename(s_truck_t=nb_truck_t)
+tmc_hourly <- tmc_hourly %>% rename(s_truck_l=nb_truck_l)
+tmc_hourly <- tmc_hourly %>% rename(e_truck_r=wb_truck_r)
+tmc_hourly <- tmc_hourly %>% rename(e_truck_t=wb_truck_t)
+tmc_hourly <- tmc_hourly %>% rename(e_truck_l=wb_truck_l)
+tmc_hourly <- tmc_hourly %>% rename(w_truck_r=eb_truck_r)
+tmc_hourly <- tmc_hourly %>% rename(w_truck_t=eb_truck_t)
+tmc_hourly <- tmc_hourly %>% rename(w_truck_l=eb_truck_l)
+tmc_hourly <- tmc_hourly %>% rename(n_peds=nx_peds)
+tmc_hourly <- tmc_hourly %>% rename(s_peds=sx_peds)
+tmc_hourly <- tmc_hourly %>% rename(w_peds=wx_peds)
+tmc_hourly <- tmc_hourly %>% rename(e_peds=ex_peds)
+tmc_hourly <- tmc_hourly %>% rename(n_bike=nx_bike)
+tmc_hourly <- tmc_hourly %>% rename(s_bike=sx_bike)
+tmc_hourly <- tmc_hourly %>% rename(w_bike=wx_bike)
+tmc_hourly <- tmc_hourly %>% rename(e_bike=ex_bike)
+tmc_hourly <- tmc_hourly %>% rename(n_other=nx_other)
+tmc_hourly <- tmc_hourly %>% rename(s_other=sx_other)
+tmc_hourly <- tmc_hourly %>% rename(w_other=wx_other)
+tmc_hourly <- tmc_hourly %>% rename(e_other=ex_other)
+tmc_hourly$count_id <- NULL
+tmc_hourly$centreline_id <- NULL
+tmc_hourly$centreline_type <- NULL
+```
+
+Now we will merge the location_info1.xlsx file with the tmc_hourly data frame to add the location names.
+
+```{r}
+location_info1 <- read_excel("location_info1.xlsx")
+tmc_hourly1 <- merge(tmc_hourly, location_info1, by ="location_id_TMC", all.x = TRUE)
+tmc_hourly1$location_id_TMC[tmc_hourly1$Location_TMC == 4044] <- "KENNEDY RD AT LAWRENCE AVE E"
+```
+
+```{r}
+write.csv(tmc_hourly1, "TMC_Reformatted.csv", row.names=FALSE)
+```

@@ -1,0 +1,2267 @@
+
+# Packages
+
+```{r}
+library (lattice)
+library (ggplot2)
+library (rms)
+library (dplyr)
+library (readxl)
+library (readr)
+library (irr)
+library(lubridate)
+library(sf)
+library(leaflet)
+library(tidyr)
+library(stringr)
+library(ggspatial)
+```
+
+Check out the R version for reporting in the methods
+
+```{r}
+R.version.string
+```
+
+# Importing files
+
+```{r}
+duplicates <- read_csv('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Chaandini/TMC-Miovision Analysis/Location_Time_CombinedData.csv')
+```
+
+# Formatting Data
+
+## TMC
+
+```{r}
+df_TMC <- duplicates %>%
+  filter(data == "TMC") %>%
+  select(
+    -data,
+    -contains("_bus_"),
+    -ends_with("_other"),
+    -contains("_truck_"),
+    -c(intersection_uid_mio, Latitude_Mio, Longitude_Mio, Location_Mio)
+  ) %>%
+  rename(
+    Location_ID = location_id_TMC,
+    Location    = Location_TMC,
+    Lat         = Latitude_TMC,
+    Long        = Longitude_TMC
+  ) %>%
+  mutate(PX = if_else(PX == 680, 679, PX))
+```
+
+## Miovision
+
+```{r}
+df_Miovision <- duplicates %>%
+  filter(data == "Miovision") %>%
+  select(
+    -data,
+    -contains("_bus_"),
+    -contains("_truck_"), 
+    -ends_with("_other"),
+    -c(location_id_TMC, Latitude_TMC, Longitude_TMC, Location_TMC)
+  ) %>%
+  rename(
+    Location_ID = intersection_uid_mio,
+    Location    = Location_Mio,
+    Lat         = Latitude_Mio,
+    Long        = Longitude_Mio
+  )
+```
+
+## Merge them and create df_merged
+
+```{r}
+# nrow(df_TMC) # 1671
+# nrow(df_Miovision) # 1671
+
+df_merged <- merge(df_TMC, df_Miovision, 
+                   by = c("PX","time_start"), 
+                   suffixes = c("_TMC", "_Miovision"))
+# nrow(df_merged) # 1671
+```
+
+
+## Total volume, difference (Miovision - TMC), mean, and percentage difference for each vehicle type
+
+```{r}
+df_merged <- df_merged %>% 
+  mutate(
+    
+    # Pedestrians ----  
+    
+    ## Total TMC
+    total_peds_TMC = n_peds_TMC + s_peds_TMC + e_peds_TMC + w_peds_TMC,
+    
+    ## Total Miovision
+    total_peds_Miovision = n_peds_Miovision + s_peds_Miovision + e_peds_Miovision + w_peds_Miovision,
+    
+    ## Difference (Miovision - TMC)
+    peds_mio_sub_tmc = total_peds_Miovision - total_peds_TMC,
+    
+    ## Mean (for Bland-Altman- Unit Difference)
+    mean_peds_total = (total_peds_TMC+total_peds_Miovision)/2,
+    
+    ## Percentage Difference and replace NaN/Inf (0/0 cases) with NA (for Bland-Altman- Proportional Difference)
+    per_diff_peds_total = (peds_mio_sub_tmc / mean_peds_total) * 100,
+    per_diff_peds_total = if_else(is.finite(per_diff_peds_total), per_diff_peds_total, NA_real_),
+    
+    # Cars -----
+    
+    ## TMC 
+    total_n_cars_TMC = n_cars_r_TMC + n_cars_l_TMC + n_cars_t_TMC,
+    total_s_cars_TMC = s_cars_r_TMC + s_cars_l_TMC + s_cars_t_TMC,
+    total_w_cars_TMC = w_cars_r_TMC + w_cars_l_TMC + w_cars_t_TMC,
+    total_e_cars_TMC = e_cars_r_TMC + e_cars_l_TMC + e_cars_t_TMC,
+    total_cars_TMC = total_n_cars_TMC + total_s_cars_TMC + total_w_cars_TMC + total_e_cars_TMC,
+    
+    ## Miovision
+    total_n_cars_Miovision = n_cars_r_Miovision + n_cars_l_Miovision + n_cars_t_Miovision,
+    total_s_cars_Miovision = s_cars_r_Miovision + s_cars_l_Miovision + s_cars_t_Miovision,
+    total_w_cars_Miovision = w_cars_r_Miovision + w_cars_l_Miovision + w_cars_t_Miovision,
+    total_e_cars_Miovision = e_cars_r_Miovision + e_cars_l_Miovision + e_cars_t_Miovision,
+    total_cars_Miovision = total_n_cars_Miovision + total_s_cars_Miovision + total_w_cars_Miovision + total_e_cars_Miovision,
+    
+    ## Difference (Miovision - TMC)
+    cars_mio_sub_tmc = total_cars_Miovision - total_cars_TMC,
+    
+    ## Mean (for Bland-Altman- Unit Difference)
+    mean_cars_total = (total_cars_TMC + total_cars_Miovision) / 2,
+    
+    ## Percentage Difference and replace NaN/Inf (0/0 cases) with NA (for Bland-Altman- Proportional Difference)
+    per_diff_cars_total = (cars_mio_sub_tmc / mean_cars_total) * 100,
+    per_diff_cars_total = if_else(is.finite(per_diff_cars_total), per_diff_cars_total, NA_real_),
+    
+    # Cyclists ----
+    
+    ## TMC
+    total_bike_TMC = n_bike_TMC + s_bike_TMC + e_bike_TMC + w_bike_TMC,
+    
+    ## Miovision
+    total_bike_Miovision = n_bike_Miovision + s_bike_Miovision + e_bike_Miovision + w_bike_Miovision,
+    
+    ## Difference (Miovision - TMC)
+    bike_mio_sub_tmc = total_bike_Miovision - total_bike_TMC,
+    
+    ## Mean (for Bland-Altman- Unit Difference)
+    mean_bike_total = (total_bike_TMC + total_bike_Miovision) / 2,
+    
+    ## Percentage Difference and replace NaN/Inf (0/0 cases) with NA (for Bland-Altman- Proportional Difference)
+    per_diff_bike_total = (bike_mio_sub_tmc / mean_bike_total) * 100,
+    per_diff_bike_total = if_else(is.finite(per_diff_bike_total), per_diff_bike_total, NA_real_)
+)
+
+# View(df_merged)
+```
+
+## Region
+
+```{r}
+# Read the Toronto boundary shapefile (GeoJSON) (Former Municipality Boundaries) ----
+tor_bound <- st_read('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Boundaries/Former Municipality Boundaries Data - 4326.geojson')
+# st_crs(tor_bound)
+
+# Keep only required columns
+tor_bound <- tor_bound %>% 
+  select(AREA_NAME, geometry)
+
+# Turn df_merged into an sf object using its TMC coordinates ----
+df_merged_sf <- df_merged %>%
+  filter(!is.na(Long_TMC) & !is.na(Lat_TMC)) %>%
+  st_as_sf(
+    coords = c("Long_TMC", "Lat_TMC"),
+    crs = 4326,
+    remove = FALSE
+  )
+
+# Match CRS
+tor_bound <- st_transform(tor_bound, st_crs(df_merged_sf))
+
+# Spatial join: attach AREA_NAME to df_merged
+df_merged_sf <- st_join(df_merged_sf, tor_bound)
+
+# Inspect the breakdown
+table(df_merged_sf$AREA_NAME, useNA = "ifany")
+
+# Drop geometry once you no longer need spatial operations —
+df_merged <- df_merged_sf %>% st_drop_geometry()
+# class(duplicates)
+
+# Subset the data for each region ----
+# The reason that we use this format of naming (Duplicates_...) was that these files were created previously in ArcGIS and exported with these names, so to avoid confusion, the same name formatting was used.
+Duplicates_Etobicoke   <- df_merged %>% filter(AREA_NAME == "ETOBICOKE")
+Duplicates_Toronto     <- df_merged %>% filter(AREA_NAME == "TORONTO")
+Duplicates_North_York  <- df_merged %>% filter(AREA_NAME == "NORTH YORK")
+Duplicates_Scarborough <- df_merged %>% filter(AREA_NAME == "SCARBOROUGH")
+```
+
+## Peak Hours
+
+```{r}
+# head(df_merged$time_end_Miovision)
+# head(df_merged$time_end_TMC)
+
+df_merged <- df_merged %>%
+  mutate(
+    start_hour = hour(time_start)
+  )
+range(df_merged$start_hour) # 8-17 (but since the time periods are in hour intervals, it means 8-18)
+
+## << NOTE: SINCE TIME PERIODS ARE IN HOUR INTERVALS, WHEN THE START HOUR IS 17, IT MEANS IT IS IN THE RANGE OF 17-18.
+df_merged <- df_merged %>%
+  mutate(
+    time_period = case_when(
+      start_hour >= 7 & start_hour < 10 ~ "AM Peak",
+      start_hour >= 15 & start_hour < 18 ~ "PM Peak",   
+      TRUE                      ~ "Midday"     
+    )
+  )
+
+# Inspect distribution
+# table(df_merged$time_period)
+
+# Subset for analysis
+am_peak_df <- df_merged %>% filter(time_period == "AM Peak")
+pm_peak_df <- df_merged %>% filter(time_period == "PM Peak")
+
+# View(am_peak_df)
+```
+
+
+# Bland-Altman
+
+Function
+
+```{r}
+plot_bland_altman <- function(data, 
+                              diff_col, 
+                              mean_col, 
+                              per_diff_col, 
+                              vehicle_label, 
+                              x_lab, 
+                              save_dir, 
+                              file_prefix, 
+                              y_limit_pct = NULL
+                              ) { 
+  
+  # ---- UNIT DIFFERENCE ----
+  df_unit <- data %>% 
+    filter(!is.na(.data[[mean_col]]) & !is.na(.data[[diff_col]]))
+
+  diff_vec <- df_unit[[diff_col]]
+  n_unit   <- sum(!is.na(diff_vec))
+  mean_diff_unit <- mean(diff_vec, na.rm = TRUE)
+  sd_diff_unit   <- sd(diff_vec, na.rm = TRUE)
+  se_unit        <- sd_diff_unit / sqrt(n_unit)
+  
+  loa_lower_unit <- mean_diff_unit - 1.96 * sd_diff_unit
+  loa_upper_unit <- mean_diff_unit + 1.96 * sd_diff_unit
+  ci_lower_unit  <- mean_diff_unit - 1.96 * se_unit
+  ci_upper_unit  <- mean_diff_unit + 1.96 * se_unit
+  
+  p_unit <- ggplot(df_unit, aes(x = .data[[mean_col]], y = .data[[diff_col]])) +
+    annotate("rect", xmin = -Inf, xmax = Inf,
+             ymin = ci_lower_unit, ymax = ci_upper_unit,
+             fill = "blue", alpha = 0.2) +
+    geom_point(alpha = 0.5) +
+    geom_hline(yintercept = mean_diff_unit, color = "blue", size = 1) +
+    geom_hline(yintercept = 0, color = "black") +
+    geom_hline(yintercept = loa_lower_unit, color = "red", linetype = "dashed") +
+    geom_hline(yintercept = loa_upper_unit, color = "red", linetype = "dashed") +
+    labs(x = x_lab, y = "Unit Difference (Miovision - T-TMC)") +
+    theme_minimal()
+  
+  ggsave(file.path(save_dir, paste0(file_prefix, "_UnitDifference.jpeg")),
+         plot = p_unit, width = 12, height = 8, dpi = 600, bg = "white")
+  
+  # ---- PROPORTIONAL DIFFERENCE ----
+  df_pct <- data %>% 
+    filter(!is.na(.data[[mean_col]]) & !is.na(.data[[per_diff_col]]))
+  
+  per_diff_vec <- df_pct[[per_diff_col]]
+  n_pct   <- sum(!is.na(per_diff_vec))
+  mean_diff_pct <- mean(per_diff_vec, na.rm = TRUE)
+  sd_diff_pct   <- sd(per_diff_vec, na.rm = TRUE)
+  se_pct        <- sd_diff_pct / sqrt(n_pct)
+  
+  loa_lower_pct <- mean_diff_pct - 1.96 * sd_diff_pct
+  loa_upper_pct <- mean_diff_pct + 1.96 * sd_diff_pct
+  ci_lower_pct  <- mean_diff_pct - 1.96 * se_pct
+  ci_upper_pct  <- mean_diff_pct + 1.96 * se_pct
+  
+  p_pct <- ggplot(df_pct, aes(x = .data[[mean_col]], y = .data[[per_diff_col]])) +
+    annotate("rect", xmin = -Inf, xmax = Inf,
+             ymin = ci_lower_pct, ymax = ci_upper_pct,
+             fill = "blue", alpha = 0.2) +
+    geom_point(alpha = 0.5) +
+    geom_hline(yintercept = 0, color = "black") +
+    geom_hline(yintercept = mean_diff_pct, color = "blue", size = 0.8) +
+    geom_hline(yintercept = loa_lower_pct, color = "red", linetype = "dashed") +
+    geom_hline(yintercept = loa_upper_pct, color = "red", linetype = "dashed") +
+    labs(x = x_lab, y = "(Miovision - T-TMC)/Mean\nProportional Difference (%)") +
+    theme_minimal()
+  
+  if (!is.null(y_limit_pct)) {
+    p_pct <- p_pct + coord_cartesian(ylim = y_limit_pct)
+  }
+  
+  ggsave(file.path(save_dir, paste0(file_prefix, "_Proportional.jpeg")),
+         plot = p_pct, width = 12, height = 8, dpi = 600, bg = "white")
+  
+  # ---- RETURN SUMMARY ----
+  list(
+    plots = list(unit = p_unit, proportional = p_pct),
+    stats = tibble::tibble(
+      Group = vehicle_label,
+      n_unit = n_unit,
+      bias_unit = mean_diff_unit,
+      ci_lower_unit = ci_lower_unit,
+      ci_upper_unit = ci_upper_unit,
+      n_pct = n_pct,
+      `Proportional Difference (%)` = round(mean_diff_pct, 2),
+      `95% CI` = sprintf("%.2f, %.2f", ci_lower_pct, ci_upper_pct)
+    )
+  )
+}
+```
+
+## Total Volume Comparison by Vehicle
+
+Cars
+
+```{r}
+car_total_result <- plot_bland_altman(
+  df_merged, 
+  "cars_mio_sub_tmc", 
+  "mean_cars_total", 
+  "per_diff_cars_total",
+  "Cars", 
+  "Mean Volume of Cars",
+  save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Total Volume Comparison/Cars', 
+  file_prefix = "BA_Car"
+)
+
+car_total_result$plots$unit
+car_total_result$plots$proportional
+car_total_result$stats
+```
+
+Pedestrian
+
+```{r}
+ped_total_result <- plot_bland_altman(
+  data = df_merged,
+  diff_col = "peds_mio_sub_tmc",
+  mean_col = "mean_peds_total",
+  per_diff_col = "per_diff_peds_total",
+  vehicle_label = "Pedestrians",
+  x_lab = "Mean Volume of Pedestrians",
+  save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Total Volume Comparison/Pedestrians",
+  file_prefix = "BA_Ped"
+)
+
+ped_total_result$plots$unit          
+ped_total_result$plots$proportional  
+ped_total_result$stats               
+```
+
+Cyclists
+
+```{r}
+bike_total_result <- plot_bland_altman(
+  df_merged, 
+  "bike_mio_sub_tmc", 
+  "mean_bike_total", 
+  "per_diff_bike_total",
+  "Cyclist", 
+  "Mean Volume of Cyclists",
+  save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Total Volume Comparison/Cyclists', 
+  file_prefix = "BA_Bike"
+)
+
+bike_total_result$plots$unit
+bike_total_result$plots$proportional
+bike_total_result$stats
+```
+
+Summary Table (Table 1)
+
+```{r}
+total_summary_BA <- bind_rows(car_total_result$stats, ped_total_result$stats, bike_total_result$stats) %>%
+  select(Group, n = n_pct, `Proportional Difference (%)`, `95% CI`)
+
+# Export
+write.csv(total_summary_BA, 
+          '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Total Volume Comparison/total_summary_BA.csv', 
+          row.names = FALSE)
+```
+
+Facet Wrap
+
+```{r}
+# Create a combined data frame for Bland-Altman points ----
+ba_points <- bind_rows(
+  df_merged %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  df_merged %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  df_merged %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    )
+) 
+
+# Calculate bias, CI, and LoA for each road user ----
+calc_pct_stats <- function(diff_vec, n_label) {
+  n_count <- sum(!is.na(diff_vec))
+  bias    <- mean(diff_vec, na.rm = TRUE)
+  sd_val  <- sd(diff_vec, na.rm = TRUE)
+  se_val  <- sd_val / sqrt(n_count)
+  
+  tibble::tibble(
+    road_user  = n_label,
+    bias       = bias,
+    ci_lower   = bias - 1.96 * se_val,     # CI on the mean (blue band)
+    ci_upper   = bias + 1.96 * se_val,
+    loa_lower  = bias - 1.96 * sd_val,     # Limits of Agreement (red dashed lines)
+    loa_upper  = bias + 1.96 * sd_val
+  )
+}
+
+ba_stats <- bind_rows(
+  calc_pct_stats(ba_points %>% filter(road_user == "Pedestrians") %>% pull(per_diff), "Pedestrians"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cars") %>% pull(per_diff), "Cars"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cyclists") %>% pull(per_diff), "Cyclists")
+)
+
+
+# Using factor to have the desired order of Cars, Peds, Cycl from left to right
+ba_points <- ba_points %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+
+ba_stats <- ba_stats %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+
+# Plotting (proportional difference) ----
+ggplot() +
+  geom_rect(data = ba_stats, 
+            aes(xmin = -Inf, xmax = Inf, ymin = ci_lower, ymax = ci_upper),
+            fill = "blue", alpha = 0.2) +
+  geom_point(data = ba_points, aes(x = mean_vol, y = per_diff), alpha = 0.5) +
+  geom_hline(yintercept = 0, color = "black") +
+  geom_hline(data = ba_stats, aes(yintercept = bias), color = "blue") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_lower), color = "red", linetype = "dashed") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_upper), color = "red", linetype = "dashed") +
+  facet_wrap(~ road_user, scales = "free_x") +
+  coord_cartesian(ylim = c(-200, 200)) +
+  labs(
+    x = "Mean Volume",
+    y = "(Miovision - TMC)/Mean\nProportional Difference (%)"
+  ) +
+  theme_minimal() + 
+  theme(
+    strip.text = element_text(size = 14, face = "bold")
+)
+
+ggsave('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Total Volume Comparison/BA_FacetWrap.jpeg',
+       width = 12, height = 8, dpi = 600, bg = "white")
+```
+
+
+
+## Day of Week
+
+Create a new column for day of the week and a boolean column for weekend (Saturday/Sunday) vs. weekday (Monday-Friday).
+
+```{r}
+df_merged <- df_merged %>%
+  mutate(
+    day_of_week = wday(time_start, label = TRUE, abbr = FALSE),
+    is_weekend  = wday(time_start) %in% c(1, 7) # 1 = Sunday, 7 = Saturday in lubridate
+  )
+
+# Filter the data for weekdays (Monday to Friday) and store it in a new dataframe
+weekday_df <- df_merged %>% filter(!is_weekend)
+
+# Filter the data for weekends (Saturday and Sunday) and store it in a new dataframe
+weekend_df <- df_merged %>% filter(is_weekend)
+```
+
+### Weekday  
+
+Cars
+
+```{r}
+car_weekday_result <- 
+  plot_bland_altman(weekday_df, 
+                    "cars_mio_sub_tmc", 
+                    "mean_cars_total", 
+                    "per_diff_cars_total",
+                    "Cars - Weekday", 
+                    "Mean Volume of Cars",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Weekday/Cars',
+                    file_prefix = "BA_Car_Weekday")
+
+car_weekday_result$plots$unit
+car_weekday_result$plots$proportional
+car_weekday_result$stats
+```
+
+Pedestrians
+
+```{r}
+ped_weekday_result <- 
+  plot_bland_altman(weekday_df, 
+                    "peds_mio_sub_tmc", 
+                    "mean_peds_total", 
+                    "per_diff_peds_total",
+                    "Pedestrians - Weekday", 
+                    "Mean Volume of Pedestrians",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Weekday/Pedestrians',
+                    file_prefix = "BA_Ped_Weekday")
+
+ped_weekday_result$plots$unit
+ped_weekday_result$plots$proportional
+ped_weekday_result$stats
+```
+
+Cyclists
+
+```{r}
+bike_weekday_result <- 
+  plot_bland_altman(weekday_df, 
+                    "bike_mio_sub_tmc", 
+                    "mean_bike_total", 
+                    "per_diff_bike_total",
+                    "Cyclists - Weekday", 
+                    "Mean Volume of Cyclists",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Weekday/Cyclists',
+                    file_prefix = "BA_Bike_Weekday")
+
+bike_weekday_result$plots$unit
+bike_weekday_result$plots$proportional
+bike_weekday_result$stats
+```
+
+Facet Wrap
+
+```{r}
+# Create a combined data frame for Bland-Altman points ----
+ba_points <- bind_rows(
+  weekday_df %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  weekday_df %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  weekday_df %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    )
+)
+
+# Calculate bias, CI, and LoA for each road user ----
+calc_pct_stats <- function(diff_vec, n_label) {
+  n_count <- sum(!is.na(diff_vec))
+  bias    <- mean(diff_vec, na.rm = TRUE)
+  sd_val  <- sd(diff_vec, na.rm = TRUE)
+  se_val  <- sd_val / sqrt(n_count)
+  
+  tibble::tibble(
+    road_user  = n_label,
+    bias       = bias,
+    ci_lower   = bias - 1.96 * se_val,     # CI on the mean (blue band)
+    ci_upper   = bias + 1.96 * se_val,
+    loa_lower  = bias - 1.96 * sd_val,     # Limits of Agreement (red dashed lines)
+    loa_upper  = bias + 1.96 * sd_val
+  )
+}
+
+ba_stats <- bind_rows(
+  calc_pct_stats(ba_points %>% filter(road_user == "Pedestrians") %>% pull(per_diff), "Pedestrians"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cars") %>% pull(per_diff), "Cars"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cyclists") %>% pull(per_diff), "Cyclists")
+)
+
+
+# Plotting (proportional difference) ----
+ggplot() +
+  geom_rect(data = ba_stats, 
+            aes(xmin = -Inf, xmax = Inf, ymin = ci_lower, ymax = ci_upper),
+            fill = "blue", alpha = 0.2) +
+  geom_point(data = ba_points, aes(x = mean_vol, y = per_diff), alpha = 0.5) +
+  geom_hline(yintercept = 0, color = "black") +
+  geom_hline(data = ba_stats, aes(yintercept = bias), color = "blue") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_lower), color = "red", linetype = "dashed") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_upper), color = "red", linetype = "dashed") +
+  facet_wrap(~ road_user, scales = "free_x") +
+  coord_cartesian(ylim = c(-200, 200)) +
+  labs(
+    x = "Mean Volume",
+    y = "(Miovision - TMC)/Mean\nProportional Difference (%)"
+  ) +
+  theme_minimal() + 
+  theme(
+    strip.text = element_text(size = 14, face = "bold")
+)
+
+ggsave('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Weekday/Wday_BA_FacetWrap.jpeg',
+       width = 12, height = 8, dpi = 600, bg = "white")
+```
+
+### Weekends
+
+Cars
+
+```{r}
+car_weekend_result <- 
+  plot_bland_altman(weekend_df, 
+                    "cars_mio_sub_tmc", 
+                    "mean_cars_total", 
+                    "per_diff_cars_total",
+                    "Cars - Weekend", 
+                    "Mean Volume of Cars",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Weekend/Cars',
+                    file_prefix = "BA_Car_Weekend")
+
+car_weekend_result$plots$unit
+car_weekend_result$plots$proportional
+car_weekend_result$stats
+```
+
+Pedestrians
+
+```{r}
+ped_weekend_result <- 
+  plot_bland_altman(weekend_df, 
+                    "peds_mio_sub_tmc", 
+                    "mean_peds_total", 
+                    "per_diff_peds_total",
+                    "Pedestrians - Weekend", 
+                    "Mean Volume of Pedestrians",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Weekend/Pedestrians',
+                    file_prefix = "BA_Ped_Weekend")
+
+ped_weekend_result$plots$unit
+ped_weekend_result$plots$proportional
+ped_weekend_result$stats
+```
+
+Cyclists
+
+```{r}
+bike_weekend_result <- 
+  plot_bland_altman(weekend_df, 
+                    "bike_mio_sub_tmc", 
+                    "mean_bike_total", 
+                    "per_diff_bike_total",
+                    "Cyclists - Weekend", 
+                    "Mean Volume of Cyclists",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Weekend/Cyclists',
+                    file_prefix = "BA_Bike_Weekend")
+
+bike_weekend_result$plots$unit
+bike_weekend_result$plots$proportional
+bike_weekend_result$stats
+```
+
+Facet Wrap
+
+```{r}
+# Create a combined data frame for Bland-Altman points ----
+ba_points <- bind_rows(
+  weekend_df %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  weekend_df %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  weekend_df %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    )
+)
+
+# Calculate bias, CI, and LoA for each road user ----
+calc_pct_stats <- function(diff_vec, n_label) {
+  n_count <- sum(!is.na(diff_vec))
+  bias    <- mean(diff_vec, na.rm = TRUE)
+  sd_val  <- sd(diff_vec, na.rm = TRUE)
+  se_val  <- sd_val / sqrt(n_count)
+  
+  tibble::tibble(
+    road_user  = n_label,
+    bias       = bias,
+    ci_lower   = bias - 1.96 * se_val,     # CI on the mean (blue band)
+    ci_upper   = bias + 1.96 * se_val,
+    loa_lower  = bias - 1.96 * sd_val,     # Limits of Agreement (red dashed lines)
+    loa_upper  = bias + 1.96 * sd_val
+  )
+}
+
+ba_stats <- bind_rows(
+  calc_pct_stats(ba_points %>% filter(road_user == "Pedestrians") %>% pull(per_diff), "Pedestrians"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cars") %>% pull(per_diff), "Cars"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cyclists") %>% pull(per_diff), "Cyclists")
+)
+
+
+# Plotting (proportional difference) ----
+ggplot() +
+  geom_rect(data = ba_stats, 
+            aes(xmin = -Inf, xmax = Inf, ymin = ci_lower, ymax = ci_upper),
+            fill = "blue", alpha = 0.2) +
+  geom_point(data = ba_points, aes(x = mean_vol, y = per_diff), alpha = 0.5) +
+  geom_hline(yintercept = 0, color = "black") +
+  geom_hline(data = ba_stats, aes(yintercept = bias), color = "blue") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_lower), color = "red", linetype = "dashed") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_upper), color = "red", linetype = "dashed") +
+  facet_wrap(~ road_user, scales = "free_x") +
+  coord_cartesian(ylim = c(-200, 200)) +
+  labs(
+    x = "Mean Volume",
+    y = "(Miovision - TMC)/Mean\nProportional Difference (%)"
+  ) +
+  theme_minimal() + 
+  theme(
+    strip.text = element_text(size = 14, face = "bold")
+)
+
+ggsave('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Weekend/Wend_BA_FacetWrap.jpeg',
+       width = 12, height = 8, dpi = 600, bg = "white")
+```
+
+
+
+### Facet Wrap with Weekdays and Weekends
+
+```{r}
+# Create a combined data frame for Bland-Altman points ----
+ba_points_week <- bind_rows(
+  
+  ### Weekday ------
+  weekday_df %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      day = "Weekday",
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  weekday_df %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      day = "Weekday",
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  weekday_df %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      day = "Weekday",
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    ),
+
+  ### Weekend --------
+  weekend_df %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      day = "Weekend",
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  weekend_df %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      day = "Weekend",
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  weekend_df %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      day = "Weekend",
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    )
+)
+
+# ba stat ------
+ba_stats_week <- ba_points_week %>%
+  group_by(day,road_user) %>%
+  summarise(
+    n_count   = sum(!is.na(per_diff)),
+    bias      = mean(per_diff, na.rm = TRUE),
+    sd_val    = sd(per_diff, na.rm = TRUE),
+    se_val    = sd_val / sqrt(n_count),
+    ci_lower  = bias - 1.96 * se_val,
+    ci_upper  = bias + 1.96 * se_val,
+    loa_lower = bias - 1.96 * sd_val,
+    loa_upper = bias + 1.96 * sd_val,
+    .groups   = 'drop'
+  )
+
+# Using factor to have the desired order of Cars, Peds, Cycl from left to right -----
+ba_points_week <- ba_points_week %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+
+ba_stats_week <- ba_stats_week %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+
+# Plotting (proportional difference) ----
+ggplot() +
+  geom_rect(data = ba_stats_week, 
+            aes(xmin = -Inf, xmax = Inf, ymin = ci_lower, ymax = ci_upper),
+            fill = "blue", alpha = 0.2) +
+  geom_point(data = ba_points_week, aes(x = mean_vol, y = per_diff), alpha = 0.4, size = 1) +
+  geom_hline(yintercept = 0, color = "black") +
+  geom_hline(data = ba_stats_week, aes(yintercept = bias), color = "blue") +
+  geom_hline(data = ba_stats_week, aes(yintercept = loa_lower), color = "red", linetype = "dashed") +
+  geom_hline(data = ba_stats_week, aes(yintercept = loa_upper), color = "red", linetype = "dashed") +
+  facet_grid(day ~ road_user, scales = "free") +
+  coord_cartesian(ylim = c(-200, 200)) +
+  labs(
+    x = "Mean Volume",
+    y = "(Miovision - TMC)/Mean\nProportional Difference (%)"
+  ) +
+  theme_minimal(base_size = 9) + 
+  theme(
+    strip.text = element_text(size = 10, face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+ggsave('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Week_BA_FacetWrap.jpeg',
+       width = 12, height = 8, dpi = 600, bg = "white")
+```
+
+### AM 
+
+Cars
+
+```{r}
+car_AM_peak_result <- 
+  plot_bland_altman(am_peak_df, 
+                    "cars_mio_sub_tmc", 
+                    "mean_cars_total", 
+                    "per_diff_cars_total",
+                    "Cars - AM Peak", 
+                    "Mean Volume of Cars",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Peak Hours/AM/Cars',
+                    file_prefix = "BA_Car_AM")
+
+car_AM_peak_result$plots$unit
+car_AM_peak_result$plots$proportional
+car_AM_peak_result$stats
+```
+
+Pedestrians
+
+```{r}
+ped_AM_peak_result <- 
+  plot_bland_altman(am_peak_df, 
+                    "peds_mio_sub_tmc", 
+                    "mean_peds_total", 
+                    "per_diff_peds_total",
+                    "Pedestrians - AM Peak", 
+                    "Mean Volume of Pedestrians",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Peak Hours/AM/Pedestrians',
+                    file_prefix = "BA_Ped_AM")
+
+ped_AM_peak_result$plots$unit
+ped_AM_peak_result$plots$proportional
+ped_AM_peak_result$stats
+```
+
+Cyclists
+
+```{r}
+# select columns of am_peak_df containinig "bike" (for easier finding the relevant columns)
+am_peak_df %>% select(contains("bike")) %>% 
+  colnames()
+
+bike_AM_peak_result <- 
+  plot_bland_altman(am_peak_df, 
+                    "bike_mio_sub_tmc", 
+                    "mean_bike_total", 
+                    "per_diff_bike_total",
+                    "Cyclists - AM Peak", 
+                    "Mean Volume of Cyclists",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Peak Hours/AM/Cyclists',
+                    file_prefix = "BA_Bike_AM")
+
+bike_AM_peak_result$plots$unit
+bike_AM_peak_result$plots$proportional
+bike_AM_peak_result$stats
+```
+
+Summary
+
+```{r}
+AM_summary_BA <- bind_rows(car_AM_peak_result$stats, ped_AM_peak_result$stats, bike_AM_peak_result$stats) %>%
+  select(Group, n = n_pct, `Proportional Difference (%)`, `95% CI`)
+```
+
+Facet Wrap
+
+```{r}
+# Create a combined data frame for Bland-Altman points ----
+ba_points <- bind_rows(
+  am_peak_df %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  am_peak_df %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  am_peak_df %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    )
+)
+
+# Calculate bias, CI, and LoA for each road user ----
+calc_pct_stats <- function(diff_vec, n_label) {
+  n_count <- sum(!is.na(diff_vec))
+  bias    <- mean(diff_vec, na.rm = TRUE)
+  sd_val  <- sd(diff_vec, na.rm = TRUE)
+  se_val  <- sd_val / sqrt(n_count)
+  
+  tibble::tibble(
+    road_user  = n_label,
+    bias       = bias,
+    ci_lower   = bias - 1.96 * se_val,     # CI on the mean (blue band)
+    ci_upper   = bias + 1.96 * se_val,
+    loa_lower  = bias - 1.96 * sd_val,     # Limits of Agreement (red dashed lines)
+    loa_upper  = bias + 1.96 * sd_val
+  )
+}
+
+ba_stats <- bind_rows(
+  calc_pct_stats(ba_points %>% filter(road_user == "Pedestrians") %>% pull(per_diff), "Pedestrians"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cars") %>% pull(per_diff), "Cars"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cyclists") %>% pull(per_diff), "Cyclists")
+)
+
+
+# Using factor to have the desired order of Cars, Peds, Cycl from left to right
+ba_points <- ba_points %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+
+ba_stats <- ba_stats %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+
+# Plotting (proportional difference) ----
+ggplot() +
+  geom_rect(data = ba_stats, 
+            aes(xmin = -Inf, xmax = Inf, ymin = ci_lower, ymax = ci_upper),
+            fill = "blue", alpha = 0.2) +
+  geom_point(data = ba_points, aes(x = mean_vol, y = per_diff), alpha = 0.5) +
+  geom_hline(yintercept = 0, color = "black") +
+  geom_hline(data = ba_stats, aes(yintercept = bias), color = "blue") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_lower), color = "red", linetype = "dashed") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_upper), color = "red", linetype = "dashed") +
+  facet_wrap(~ road_user, scales = "free_x") +
+  coord_cartesian(ylim = c(-200, 200)) +
+  labs(
+    x = "Mean Volume",
+    y = "(Miovision - TMC)/Mean\nProportional Difference (%)"
+  ) +
+  theme_minimal() + 
+  theme(
+    strip.text = element_text(size = 14, face = "bold")
+)
+
+ggsave('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Peak Hours/AM/AM_BA_FacetWrap.jpeg',
+       width = 12, height = 8, dpi = 600, bg = "white")
+```
+
+### PM
+
+Cars
+
+```{r}
+car_PM_peak_result <- 
+  plot_bland_altman(pm_peak_df, 
+                    "cars_mio_sub_tmc", 
+                    "mean_cars_total", 
+                    "per_diff_cars_total",
+                    "Cars - PM Peak", 
+                    "Mean Volume of Cars",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Peak Hours/PM/Cars',
+                    file_prefix = "BA_Car_PM")
+
+car_PM_peak_result$plots$unit
+car_PM_peak_result$plots$proportional
+car_PM_peak_result$stats
+```
+
+Pedestrians
+
+```{r}
+ped_PM_peak_result <- 
+  plot_bland_altman(pm_peak_df, 
+                    "peds_mio_sub_tmc", 
+                    "mean_peds_total", 
+                    "per_diff_peds_total",
+                    "Pedestrians - PM Peak", 
+                    "Mean Volume of Pedestrians",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Peak Hours/PM/Pedestrians',
+                    file_prefix = "BA_Ped_PM")
+
+ped_PM_peak_result$plots$unit
+ped_PM_peak_result$plots$proportional
+ped_PM_peak_result$stats
+```
+
+Cyclists
+
+```{r}
+bike_PM_peak_result <- 
+  plot_bland_altman(pm_peak_df, 
+                    "bike_mio_sub_tmc", 
+                    "mean_bike_total", 
+                    "per_diff_bike_total",
+                    "Cyclists - PM Peak", 
+                    "Mean Volume of Cyclists",
+                    save_dir = '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Peak Hours/PM/Cyclists',
+                    file_prefix = "BA_Bike_PM")
+
+bike_PM_peak_result$plots$unit
+bike_PM_peak_result$plots$proportional
+bike_PM_peak_result$stats
+```
+
+Facet Wrap
+
+```{r}
+# Create a combined data frame for Bland-Altman points ----
+ba_points <- bind_rows(
+  pm_peak_df %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  pm_peak_df %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  pm_peak_df %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    )
+)
+
+# Calculate bias, CI, and LoA for each road user ----
+calc_pct_stats <- function(diff_vec, n_label) {
+  n_count <- sum(!is.na(diff_vec))
+  bias    <- mean(diff_vec, na.rm = TRUE)
+  sd_val  <- sd(diff_vec, na.rm = TRUE)
+  se_val  <- sd_val / sqrt(n_count)
+  
+  tibble::tibble(
+    road_user  = n_label,
+    bias       = bias,
+    ci_lower   = bias - 1.96 * se_val,     # CI on the mean (blue band)
+    ci_upper   = bias + 1.96 * se_val,
+    loa_lower  = bias - 1.96 * sd_val,     # Limits of Agreement (red dashed lines)
+    loa_upper  = bias + 1.96 * sd_val
+  )
+}
+
+ba_stats <- bind_rows(
+  calc_pct_stats(ba_points %>% filter(road_user == "Pedestrians") %>% pull(per_diff), "Pedestrians"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cars") %>% pull(per_diff), "Cars"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cyclists") %>% pull(per_diff), "Cyclists")
+)
+
+# Using factor to have the desired order of Cars, Peds, Cycl from left to right
+ba_points <- ba_points %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+
+ba_stats <- ba_stats %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+
+# Plotting (proportional difference) ----
+ggplot() +
+  geom_rect(data = ba_stats, 
+            aes(xmin = -Inf, xmax = Inf, ymin = ci_lower, ymax = ci_upper),
+            fill = "blue", alpha = 0.2) +
+  geom_point(data = ba_points, aes(x = mean_vol, y = per_diff), alpha = 0.5) +
+  geom_hline(yintercept = 0, color = "black") +
+  geom_hline(data = ba_stats, aes(yintercept = bias), color = "blue") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_lower), color = "red", linetype = "dashed") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_upper), color = "red", linetype = "dashed") +
+  facet_wrap(~ road_user, scales = "free_x") +
+  coord_cartesian(ylim = c(-200, 200)) +
+  labs(
+    x = "Mean Volume",
+    y = "(Miovision - TMC)/Mean\nProportional Difference (%)"
+  ) +
+  theme_minimal() + 
+  theme(
+    strip.text = element_text(size = 14, face = "bold")
+)
+
+ggsave('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Peak Hours/PM/PM_BA_FacetWrap.jpeg',
+       width = 12, height = 8, dpi = 600, bg = "white")
+```
+
+### Facet wrap with BOTH PM and AM
+
+Facet Wrap
+
+```{r}
+# Create a combined data frame for Bland-Altman points ----
+ba_points_peak <- bind_rows(
+  
+  ### PM ------
+  pm_peak_df %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      Peak_hour = "PM",
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  pm_peak_df %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      Peak_hour = "PM",
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  pm_peak_df %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      Peak_hour = "PM",
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    ),
+
+  ### AM --------
+  am_peak_df %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      Peak_hour = "AM",
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  am_peak_df %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      Peak_hour = "AM",
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  am_peak_df %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      Peak_hour = "AM",
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    )
+)
+
+ba_stats_peak <- ba_points_peak %>%
+  group_by(Peak_hour,road_user) %>%
+  summarise(
+    n_count   = sum(!is.na(per_diff)),
+    bias      = mean(per_diff, na.rm = TRUE),
+    sd_val    = sd(per_diff, na.rm = TRUE),
+    se_val    = sd_val / sqrt(n_count),
+    ci_lower  = bias - 1.96 * se_val,
+    ci_upper  = bias + 1.96 * se_val,
+    loa_lower = bias - 1.96 * sd_val,
+    loa_upper = bias + 1.96 * sd_val,
+    .groups   = 'drop'
+  )
+
+# Using factor to have the desired order of Cars, Peds, Cycl from left to right
+ba_points_peak <- ba_points_peak %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+
+ba_stats_peak <- ba_stats_peak %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+
+# Plotting (proportional difference) ----
+ggplot() +
+  geom_rect(data = ba_stats_peak, 
+            aes(xmin = -Inf, xmax = Inf, ymin = ci_lower, ymax = ci_upper),
+            fill = "blue", alpha = 0.2) +
+  geom_point(data = ba_points_peak, aes(x = mean_vol, y = per_diff), alpha = 0.4, size = 1) +
+  geom_hline(yintercept = 0, color = "black") +
+  geom_hline(data = ba_stats_peak, aes(yintercept = bias), color = "blue") +
+  geom_hline(data = ba_stats_peak, aes(yintercept = loa_lower), color = "red", linetype = "dashed") +
+  geom_hline(data = ba_stats_peak, aes(yintercept = loa_upper), color = "red", linetype = "dashed") +
+  facet_grid( Peak_hour ~ road_user, scales = "free") +
+  coord_cartesian(ylim = c(-200, 200)) +
+  labs(
+    x = "Mean Volume",
+    y = "(Miovision - TMC)/Mean\nProportional Difference (%)"
+  ) +
+  theme_minimal(base_size = 9) + 
+  theme(
+    strip.text = element_text(size = 10, face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+ggsave('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Peak Hours/PeakHour_FacetWrap.jpeg',
+       width = 12, height = 8, dpi = 600, bg = "white")
+```
+
+
+
+
+```{r}
+# LET'S FIGURE IT OUT FOR WEEKENDS
+# 
+# Since there is a different in the literature for defining peak hours on the weekends, and it is so related to a specific city, we define this peak hour based on the observed data.
+
+# colnames(df_merged)
+# 
+# df_merged_new <- df_merged %>%
+#   mutate(
+#     n_modes_observed = (!is.na(mean_cars_total)) +
+#                        (!is.na(mean_peds_total)) +
+#                        (!is.na(mean_bike_total)), # records how many road user types contributed to each row, so you can filter or check on it later
+#     
+#     total_road_user = if_else(
+#         n_modes_observed == 0,
+#       NA_real_,
+#       rowSums(across(c(mean_cars_total, mean_peds_total, mean_bike_total)), na.rm = TRUE) # using na.rm = TRUE to avoid NA when one of the road user types is missing, but if all are missing, it will return NA
+#     )
+#   )
+# 
+# ## AM and PM peak hours
+# peak_hours <- df_merged_new %>%
+#   mutate(
+#     date = as.Date(time_start),
+#     hour = lubridate::hour(time_start)
+#   ) %>%
+#   group_by(Location_Miovision, date) %>%
+#   slice_max(total_road_user, n = 1, with_ties = FALSE) %>%
+#   ungroup()
+# # For separate AM and PM peaks, add period = if_else(hour < 12, "AM", "PM") and group by it as well.
+```
+
+```{r}
+# library(lubridate)
+# 
+# df_merged_new <- df_merged_new %>%
+#   mutate(
+#     hour     = hour(time_start),
+#     day_type = if_else(wday(time_start, week_start = 1) >= 6, "Weekend", "Weekday")
+#   )
+# 
+# df_merged_new %>%
+#   group_by(day_type, hour) %>%
+#   summarise(n_obs = n(), mean_vol = mean(total_volume_mean, na.rm = TRUE), .groups = "drop") %>%
+#   ggplot(aes(hour, mean_vol)) +
+#   geom_col() +
+#   geom_text(aes(label = n_obs), vjust = -0.3, size = 3) +
+#   facet_wrap(~ day_type)
+```
+
+
+## By Region
+
+### Etobicoke 
+
+Cars
+
+```{r}
+car_etiob_result <-
+  plot_bland_altman(
+    Duplicates_Etobicoke, 
+    "cars_mio_sub_tmc", 
+    "mean_cars_total", 
+    "per_diff_cars_total",
+    "Cars - Etobicoke", 
+    "Mean Volume of Cars",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/Etobicoke/Cars", 
+    file_prefix = "BA_Car_Etobicoke"
+)
+
+car_etiob_result$plots$unit
+car_etiob_result$plots$proportional
+car_etiob_result$stats
+```
+
+Pedestrians
+
+```{r}
+# select columns containing "peds" (for easier finding the relevant columns)
+Duplicates_Etobicoke %>% select(contains("peds")) %>%
+  colnames()
+
+ped_etiob_result <-
+  plot_bland_altman(
+    Duplicates_Etobicoke, 
+    "peds_mio_sub_tmc", 
+    "mean_peds_total", 
+    "per_diff_peds_total",
+    "Pedestrians - Etobicoke", 
+    "Mean Volume of Pedestrians",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/Etobicoke/Pedestrians", 
+    file_prefix = "BA_Ped_Etobicoke"
+)
+
+ped_etiob_result$plots$unit
+ped_etiob_result$plots$proportional
+ped_etiob_result$stats
+```
+
+Cyclists
+
+```{r}
+# select columns containing "bike" (for easier finding the relevant columns)
+Duplicates_Etobicoke %>% select(contains("bike")) %>%
+  colnames()
+
+bike_etiob_result <-
+  plot_bland_altman(
+    Duplicates_Etobicoke, 
+    "bike_mio_sub_tmc", 
+    "mean_bike_total", 
+    "per_diff_bike_total",
+    "Cyclists - Etobicoke", 
+    "Mean Volume of Cyclists",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/Etobicoke/Cyclists", 
+    file_prefix = "BA_Bike_Etobicoke"
+)
+
+bike_etiob_result$plots$unit
+bike_etiob_result$plots$proportional
+bike_etiob_result$stats
+```
+
+
+### North York
+
+Cars
+
+```{r}
+car_northyork_result <-
+  plot_bland_altman(
+    Duplicates_North_York, 
+    "cars_mio_sub_tmc", 
+    "mean_cars_total", 
+    "per_diff_cars_total",
+    "Cars - North York", 
+    "Mean Volume of Cars",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/North York/Cars", 
+    file_prefix = "BA_Car_North York"
+)
+
+car_northyork_result$plots$unit
+car_northyork_result$plots$proportional
+car_northyork_result$stats
+```
+
+Pedestrians
+
+```{r}
+ped_northyork_result <-
+  plot_bland_altman(
+    Duplicates_North_York, 
+    "peds_mio_sub_tmc", 
+    "mean_peds_total", 
+    "per_diff_peds_total",
+    "Pedestrians - North York", 
+    "Mean Volume of Pedestrians",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/North York/Pedestrians", 
+    file_prefix = "BA_Ped_North York"
+)
+
+ped_northyork_result$plots$unit
+ped_northyork_result$plots$proportional
+ped_northyork_result$stats
+```
+
+Cyclists
+
+```{r}
+bike_northyork_result <-
+  plot_bland_altman(
+    Duplicates_North_York, 
+    "bike_mio_sub_tmc", 
+    "mean_bike_total", 
+    "per_diff_bike_total",
+    "Cyclists - North York", 
+    "Mean Volume of Cyclists",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/North York/Cyclists", 
+    file_prefix = "BA_Bike_North York"
+)
+
+bike_northyork_result$plots$unit
+bike_northyork_result$plots$proportional
+bike_northyork_result$stats
+```
+
+
+### Scarborough
+
+Cars
+
+```{r}
+car_scar_result <-
+  plot_bland_altman(
+    Duplicates_Scarborough, 
+    "cars_mio_sub_tmc", 
+    "mean_cars_total", 
+    "per_diff_cars_total",
+    "Cars - Scarborough", 
+    "Mean Volume of Cars",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/Scarborough/Cars", 
+    file_prefix = "BA_Car_Scarborough"
+)
+
+car_scar_result$plots$unit
+car_scar_result$plots$proportional
+car_scar_result$stats
+```
+
+Pedestrians
+
+```{r}
+ped_scar_result <-
+  plot_bland_altman(
+    Duplicates_Scarborough, 
+    "peds_mio_sub_tmc", 
+    "mean_peds_total", 
+    "per_diff_peds_total",
+    "Pedestrians - Scarborough", 
+    "Mean Volume of Pedestrians",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/Scarborough/Pedestrians", 
+    file_prefix = "BA_Ped_Scarborough"
+)
+
+ped_scar_result$plots$unit
+ped_scar_result$plots$proportional
+ped_scar_result$stats
+```
+
+Cyclists
+
+```{r}
+bike_scar_result <-
+  plot_bland_altman(
+    Duplicates_Scarborough, 
+    "bike_mio_sub_tmc", 
+    "mean_bike_total", 
+    "per_diff_bike_total",
+    "Cyclists - Scarborough", 
+    "Mean Volume of Cyclists",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/Scarborough/Cyclists", 
+    file_prefix = "BA_Bike_Scarborough"
+)
+
+bike_scar_result$plots$unit
+bike_scar_result$plots$proportional
+bike_scar_result$stats
+```
+
+
+Facet Wrap
+
+```{r}
+# Create a combined data frame for Bland-Altman points ----
+ba_points <- bind_rows(
+  Duplicates_North_York %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  Duplicates_North_York %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  Duplicates_North_York %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    )
+)
+
+# Calculate bias, CI, and LoA for each road user ----
+calc_pct_stats <- function(diff_vec, n_label) {
+  n_count <- sum(!is.na(diff_vec))
+  bias    <- mean(diff_vec, na.rm = TRUE)
+  sd_val  <- sd(diff_vec, na.rm = TRUE)
+  se_val  <- sd_val / sqrt(n_count)
+  
+  tibble::tibble(
+    road_user  = n_label,
+    bias       = bias,
+    ci_lower   = bias - 1.96 * se_val,     # CI on the mean (blue band)
+    ci_upper   = bias + 1.96 * se_val,
+    loa_lower  = bias - 1.96 * sd_val,     # Limits of Agreement (red dashed lines)
+    loa_upper  = bias + 1.96 * sd_val
+  )
+}
+
+ba_stats <- bind_rows(
+  calc_pct_stats(ba_points %>% filter(road_user == "Pedestrians") %>% pull(per_diff), "Pedestrians"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cars") %>% pull(per_diff), "Cars"),
+  calc_pct_stats(ba_points %>% filter(road_user == "Cyclists") %>% pull(per_diff), "Cyclists")
+)
+
+
+# Plotting (proportional difference) ----
+ggplot() +
+  geom_rect(data = ba_stats, 
+            aes(xmin = -Inf, xmax = Inf, ymin = ci_lower, ymax = ci_upper),
+            fill = "blue", alpha = 0.2) +
+  geom_point(data = ba_points, aes(x = mean_vol, y = per_diff), alpha = 0.5) +
+  geom_hline(yintercept = 0, color = "black") +
+  geom_hline(data = ba_stats, aes(yintercept = bias), color = "blue") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_lower), color = "red", linetype = "dashed") +
+  geom_hline(data = ba_stats, aes(yintercept = loa_upper), color = "red", linetype = "dashed") +
+  facet_wrap(~ road_user, scales = "free_x") +
+  coord_cartesian(ylim = c(-200, 200)) +
+  labs(
+    x = "Mean Volume",
+    y = "(Miovision - TMC)/Mean\nProportional Difference (%)"
+  ) +
+  theme_minimal() + 
+  theme(
+    strip.text = element_text(size = 14, face = "bold")
+)
+
+# ggsave('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Weekend/Wend_BA_FacetWrap.jpeg',
+#        width = 12, height = 8, dpi = 600, bg = "white")
+```
+
+
+
+### Toronto
+
+Cars
+
+```{r}
+car_tor_result <-
+  plot_bland_altman(
+    Duplicates_Toronto, 
+    "cars_mio_sub_tmc", 
+    "mean_cars_total", 
+    "per_diff_cars_total",
+    "Cars - Toronto", 
+    "Mean Volume of Cars",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/Toronto/Cars", 
+    file_prefix = "BA_Car_Toronto "
+)
+
+car_tor_result$plots$unit
+car_tor_result$plots$proportional
+car_tor_result$stats
+```
+
+Pedestrians
+
+```{r}
+ped_tor_result <-
+  plot_bland_altman(
+    Duplicates_Toronto, 
+    "peds_mio_sub_tmc", 
+    "mean_peds_total", 
+    "per_diff_peds_total",
+    "Pedestrians - Toronto", 
+    "Mean Volume of Pedestrians",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/Toronto/Pedestrians", 
+    file_prefix = "BA_Ped_Toronto "
+)
+
+ped_tor_result$plots$unit
+ped_tor_result$plots$proportional
+ped_tor_result$stats
+```
+
+Cyclists
+
+```{r}
+bike_tor_result <-
+  plot_bland_altman(
+    Duplicates_Toronto, 
+    "bike_mio_sub_tmc", 
+    "mean_bike_total", 
+    "per_diff_bike_total",
+    "Cyclists - Toronto", 
+    "Mean Volume of Cyclists",
+    save_dir = "/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/Toronto/Cyclists", 
+    file_prefix = "BA_Bike_Toronto"
+)
+
+bike_tor_result$plots$unit
+bike_tor_result$plots$proportional
+bike_tor_result$stats
+```
+
+
+
+
+
+
+
+
+### ONE plot for ALL
+
+Before plotting the facet wrap, change the label of regions to include the number of counters in each region in a braket, as well.
+
+```{r}
+region_dfs <- list(
+  "Etobicoke"   = Duplicates_Etobicoke,
+  "North York"  = Duplicates_North_York,
+  "Toronto"     = Duplicates_Toronto,
+  "Scarborough" = Duplicates_Scarborough
+)
+
+region_counts <- purrr::imap_dfr(region_dfs, function(df, region_name) {
+  tibble::tibble(
+    region = region_name,
+    n_cameras = n_distinct(df$Location_Miovision, na.rm = TRUE)
+  )
+})
+
+region_counts
+sum(region_counts$n_cameras)   # sanity check against your 50 intersections
+
+## Build the label look-up ----
+region_labels <- setNames(
+  paste0(region_counts$region, " (", region_counts$n_cameras, " counters)"),
+  region_counts$region
+)
+
+region_labels
+```
+
+Create a combined data frame for Bland-Altman points
+
+```{r}
+ba_points_regions <- bind_rows(
+  
+  ### Etobicoke -----
+  Duplicates_Etobicoke %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      region = "Etobicoke",
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  Duplicates_Etobicoke %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      region = "Etobicoke",
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  Duplicates_Etobicoke %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      region = "Etobicoke",
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    ),
+  
+  ### North York -------
+  Duplicates_North_York %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      region = "North York",
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  Duplicates_North_York %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      region = "North York",
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  Duplicates_North_York %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      region = "North York",
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    ),
+  
+  ### Toronto --------
+  Duplicates_Toronto %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      region = "Toronto",
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  Duplicates_Toronto %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      region = "Toronto",
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  Duplicates_Toronto %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      region = "Toronto",
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    ),
+  
+  ### Scarborough --------
+  Duplicates_Scarborough %>% 
+    filter(!is.na(total_peds_Miovision) & !is.na(total_peds_TMC)) %>%
+    transmute(
+      region = "Scarborough",
+      road_user = "Pedestrians",
+      mean_vol  = mean_peds_total,
+      per_diff  = per_diff_peds_total
+    ),
+  Duplicates_Scarborough %>% 
+    filter(!is.na(total_cars_Miovision) & !is.na(total_cars_TMC)) %>%
+    transmute(
+      region = "Scarborough",
+      road_user = "Cars",
+      mean_vol  = mean_cars_total,
+      per_diff  = per_diff_cars_total
+    ),
+  Duplicates_Scarborough %>% 
+    filter(!is.na(total_bike_Miovision) & !is.na(total_bike_TMC)) %>%
+    transmute(
+      region = "Scarborough",
+      road_user = "Cyclists",
+      mean_vol  = mean_bike_total,
+      per_diff  = per_diff_bike_total
+    )
+)
+```
+
+ba_stats_regions
+
+```{r}
+ba_stats_regions <- ba_points_regions %>%
+  group_by(region, road_user) %>%
+  summarise(
+    n_count   = sum(!is.na(per_diff)),
+    bias      = mean(per_diff, na.rm = TRUE),
+    sd_val    = sd(per_diff, na.rm = TRUE),
+    se_val    = sd_val / sqrt(n_count),
+    ci_lower  = bias - 1.96 * se_val,
+    ci_upper  = bias + 1.96 * se_val,
+    loa_lower = bias - 1.96 * sd_val,
+    loa_upper = bias + 1.96 * sd_val,
+    .groups   = 'drop'
+  )
+
+ba_points_regions <- ba_points_regions %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+
+ba_stats_regions <- ba_stats_regions %>%
+  mutate(road_user = factor(road_user,
+                            levels = c("Cars", "Pedestrians", "Cyclists")))
+```
+
+Plotting (proportional difference)
+
+```{r}
+ggplot() +
+  geom_rect(data = ba_stats_regions, 
+            aes(xmin = -Inf, xmax = Inf, ymin = ci_lower, ymax = ci_upper),
+            fill = "blue", alpha = 0.2) +
+  geom_point(data = ba_points_regions, aes(x = mean_vol, y = per_diff), alpha = 0.4, size = 1) +
+  geom_hline(yintercept = 0, color = "black") +
+  geom_hline(data = ba_stats_regions, aes(yintercept = bias), color = "blue") +
+  geom_hline(data = ba_stats_regions, aes(yintercept = loa_lower), color = "red", linetype = "dashed") +
+  geom_hline(data = ba_stats_regions, aes(yintercept = loa_upper), color = "red", linetype = "dashed") +
+  facet_grid(
+  region ~ road_user,
+  scales = "free",
+  labeller = labeller(region = region_labels)
+) + 
+  coord_cartesian(ylim = c(-200, 200)) +
+  labs(
+    x = "Mean Volume",
+    y = "(Miovision - TMC)/Mean\nProportional Difference (%)"
+  ) +
+  theme_minimal(base_size = 9) + 
+  theme(
+    strip.text = element_text(size = 10, face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+ggsave('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Bland-Altman/Region/Region_FacetWrap.jpeg',
+       width = 12, height = 8, dpi = 600, bg = "white")
+```
+
+## Locations- Cleveland dot plot
+
+Cars
+
+```{r}
+car_location_stats <- df_merged %>%
+  filter(!is.na(Location_Miovision)) %>%
+  group_by(Location = Location_Miovision) %>%
+  summarise(
+    n = sum(!is.na(per_diff_cars_total)),
+    
+    bias_raw = mean(per_diff_cars_total, na.rm = TRUE),
+    sd_raw   = sd(per_diff_cars_total, na.rm = TRUE),
+    
+    pct_bias      = round(bias_raw, 2),
+    pct_loa_lower = round(bias_raw - 1.96 * sd_raw, 2),
+    pct_loa_upper = round(bias_raw + 1.96 * sd_raw, 2),
+    
+    .groups = "drop"
+  ) %>% 
+  select(Location, n, pct_bias, pct_loa_lower, pct_loa_upper)
+
+# Add a column specifying type of road user
+car_location_stats <- car_location_stats %>% 
+  mutate(road_user = "Car")
+```
+
+Pedestrians
+
+```{r}
+ped_location_stats <- df_merged %>%
+  filter(!is.na(Location_Miovision)) %>%
+  group_by(Location = Location_Miovision) %>%
+  summarise(
+    n = sum(!is.na(per_diff_peds_total)),
+    
+    bias_raw = mean(per_diff_peds_total, na.rm = TRUE),
+    sd_raw   = sd(per_diff_peds_total, na.rm = TRUE),
+    
+    pct_bias      = round(bias_raw, 2),
+    pct_loa_lower = round(bias_raw - 1.96 * sd_raw, 2),
+    pct_loa_upper = round(bias_raw + 1.96 * sd_raw, 2),
+    
+    .groups = "drop"
+  ) %>% 
+  select(Location, n, pct_bias, pct_loa_lower, pct_loa_upper)
+
+# Add a column specifying type of road user
+ped_location_stats <- ped_location_stats %>% 
+  mutate(road_user = "Pedestrian")
+```
+
+Cyclists
+
+```{r}
+bike_location_stats <- df_merged %>%
+  filter(!is.na(Location_Miovision)) %>%
+  group_by(Location = Location_Miovision) %>%
+  summarise(
+    n = sum(!is.na(per_diff_bike_total)),
+    
+    bias_raw = mean(per_diff_bike_total, na.rm = TRUE),
+    sd_raw   = sd(per_diff_bike_total, na.rm = TRUE),
+    
+    pct_bias      = round(bias_raw, 2),
+    pct_loa_lower = round(bias_raw - 1.96 * sd_raw, 2),
+    pct_loa_upper = round(bias_raw + 1.96 * sd_raw, 2),
+    
+    .groups = "drop"
+  ) %>% 
+  select(Location, n, pct_bias, pct_loa_lower, pct_loa_upper)
+
+# Add a column specifying type of road user
+bike_location_stats <- bike_location_stats %>% 
+  mutate(road_user = "Cyclist")
+```
+
+Bind these together
+
+```{r}
+all_location_stats <-
+  bind_rows(car_location_stats, ped_location_stats, bike_location_stats)
+```
+
+Keep only necessary columns from the original dataset: Location of Miovision counters and their geometry
+
+```{r}
+df_merged_loc <- df_merged %>% 
+  select(Location_Miovision, Long_Miovision, Lat_Miovision) %>% 
+  distinct(Location = Location_Miovision, .keep_all = TRUE) %>% 
+  select(Location, Long_Miovision, Lat_Miovision)
+```
+
+Join df_merged_loc and all_location_stats to get the geometry of these Miovision counters that we have stats for
+
+```{r}
+all_location_stats_geometry <- all_location_stats %>% 
+  left_join(df_merged_loc, by = "Location")
+```
+
+Make it an sf object
+
+```{r}
+all_location_stats_geometry <- all_location_stats_geometry %>% 
+  filter(!is.na(Long_Miovision), !is.na(Lat_Miovision)) %>% 
+  st_as_sf(
+    coords = c("Long_Miovision", "Lat_Miovision"),
+    crs = 4326
+  )
+```
+
+Map them on Open Street Map using leaflet
+
+```{r}
+leaflet(all_location_stats_geometry) %>% 
+  addTiles(options = tileOptions(opacity = 0.5)) %>% 
+  addCircleMarkers(
+    radius = 3,
+    color = "red",
+    stroke = TRUE,
+    fillOpacity = 0.8,
+    popup = ~Location,
+    label = ~Location
+  )
+```
+
+Cleveland dot plot
+
+```{r}
+ggplot(all_location_stats_geometry, aes(x = pct_bias, y = reorder(Location, pct_bias))) +
+  geom_vline(xintercept = 0, color = "grey50") +
+  geom_pointrange(aes(xmin = pct_loa_lower, xmax = pct_loa_upper), 
+                   size = 0.3, fatten = 1.5) +
+  facet_wrap(~ road_user, scales = "free_y") +
+  labs(x = "Proportional Bias (%) with LoA", y = NULL) +
+  theme_minimal(base_size = 8)
+
+ggsave('/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/locations_tor_ProprtionalDifference.jpeg',
+       width = 12, height = 8, dpi = 600, bg = "white")
+```
+
+Hotspot
+
+```{r}
+ggplot(all_location_stats_geometry, aes(x = road_user, y = reorder(Location, pct_bias), fill = pct_bias)) +
+  geom_tile() +
+  scale_fill_gradient2(low = "blue", mid = "white", high = "red", midpoint = 0,
+                        limits = c(-100, 100), oob = scales::squish) +
+  labs(x = NULL, y = NULL, fill = "Bias (%)") +
+  theme_minimal(base_size = 8)
+```
+
+Let's have these locations and plot by Toronto's Pre-Amalgamation
+
+```{r}
+# We imported this file before
+# plot(tor_bound)
+
+# Before joining these 2, make sure their CRS is the same
+st_crs(all_location_stats_geometry) == st_crs(tor_bound) 
+
+# Join them so every point-location- is in a boundary
+all_location_stats_geometry_PreAmalg <-
+  st_join(all_location_stats_geometry, tor_bound, join = st_intersects)
+# colnames(all_location_stats_geometry_PreAmalg)
+
+### Now Plot it ------------------
+ggplot(all_location_stats_geometry_PreAmalg, aes(x = pct_bias, y = reorder(AREA_NAME, pct_bias))) +
+  geom_vline(xintercept = 0, color = "grey50") +
+  geom_pointrange(aes(xmin = pct_loa_lower, xmax = pct_loa_upper), 
+                   size = 0.3, fatten = 1.5) +
+  facet_wrap(~ road_user, scales = "free_y") +
+  labs(x = "Proportional Bias (%) with LoA", y = NULL) +
+  theme_minimal(base_size = 8)
+
+### Using group by and summaries, show the number of each road user by region
+summary_stat <- all_location_stats_geometry_PreAmalg %>% 
+  group_by(AREA_NAME, road_user) %>% 
+  summarise(n = n()) %>% 
+  ungroup()
+# View(summary_stat)
+```
+
+
+# ICC
+
+Function
+
+```{r}
+summarize_icc <- function(data, tmc_col, mio_col, label, digits = 4) {
+  df_sub <- data %>% 
+    select(all_of(c(tmc_col, mio_col))) %>% 
+    filter(complete.cases(.))
+  
+  n_valid <- nrow(df_sub)
+  
+  icc_agree <- icc(df_sub, model = "twoway", type = "agreement", unit = "single")
+  icc_consist <- icc(df_sub, model = "twoway", type = "consistency", unit = "single")
+  
+  fmt <- paste0("%.", digits, "f (%.", digits, "f, %.", digits, "f)") # formatting string for ICC and CI (we keep it as 2 decimal points for the paper but since some of those were exactly on the cutoff points, we will check out 3 or 4 decimal points to see if they are still on the cutoff points or not)
+  
+  tibble::tibble(
+    Group = label,
+    n = n_valid,
+    `ICC Type` = c("Absolute agreement", "Consistency"),
+    `ICC (95% CI)` = c(
+      sprintf(fmt, icc_agree$value, icc_agree$lbound, icc_agree$ubound),
+      sprintf(fmt, icc_consist$value, icc_consist$lbound, icc_consist$ubound)
+    )
+  )
+}
+```
+
+Summary
+
+```{r}
+icc_summary <- bind_rows(
+  
+  # Total
+  summarize_icc(df_merged, "total_cars_TMC", "total_cars_Miovision", "Cars - Total"),
+  summarize_icc(df_merged, "total_peds_TMC", "total_peds_Miovision", "Pedestrians - Total"),
+  summarize_icc(df_merged, "total_bike_TMC", "total_bike_Miovision", "Cyclists - Total"),
+  
+  # AM Peak ----
+  summarize_icc(am_peak_df, "total_cars_TMC", "total_cars_Miovision", "Cars - AM Peak"),
+  summarize_icc(am_peak_df, "total_peds_TMC", "total_peds_Miovision", "Pedestrians - AM Peak"),
+  summarize_icc(am_peak_df, "total_bike_TMC", "total_bike_Miovision", "Cyclists - AM Peak"),
+  
+  # PM Peak ----
+  summarize_icc(pm_peak_df, "total_cars_TMC", "total_cars_Miovision", "Cars - PM Peak"),
+  summarize_icc(pm_peak_df, "total_peds_TMC", "total_peds_Miovision", "Pedestrians - PM Peak"),
+  summarize_icc(pm_peak_df, "total_bike_TMC", "total_bike_Miovision", "Cyclists - PM Peak"),
+  
+  # Weekday ----
+  summarize_icc(weekday_df, "total_cars_TMC", "total_cars_Miovision", "Cars - Weekday"),
+  summarize_icc(weekday_df, "total_peds_TMC", "total_peds_Miovision", "Pedestrians - Weekday"),
+  summarize_icc(weekday_df, "total_bike_TMC", "total_bike_Miovision", "Cyclists - Weekday"),
+  
+  # Weekend ----
+  summarize_icc(weekend_df, "total_cars_TMC", "total_cars_Miovision", "Cars - Weekend"),
+  summarize_icc(weekend_df, "total_peds_TMC", "total_peds_Miovision", "Pedestrians - Weekend"),
+  summarize_icc(weekend_df, "total_bike_TMC", "total_bike_Miovision", "Cyclists - Weekend"),
+  
+  # Regions ----
+  ## Etobicoke
+  summarize_icc(Duplicates_Etobicoke, "total_cars_TMC", "total_cars_Miovision", "Cars - Etobicoke"),
+  summarize_icc(Duplicates_Etobicoke, "total_peds_TMC", "total_peds_Miovision", "Pedestrians - Etobicoke"),
+  summarize_icc(Duplicates_Etobicoke, "total_bike_TMC", "total_bike_Miovision", "Cyclists - Etobicoke"),
+  
+  ## North York 
+  summarize_icc(Duplicates_North_York,  "total_cars_TMC", "total_cars_Miovision", "Cars - North York"),
+  summarize_icc(Duplicates_North_York, "total_peds_TMC", "total_peds_Miovision", "Pedestrians - North York"),
+  summarize_icc(Duplicates_North_York, "total_bike_TMC", "total_bike_Miovision", "Cyclists - North York"),
+   
+  ## Scarborough 
+  summarize_icc(Duplicates_Scarborough, "total_cars_TMC", "total_cars_Miovision", "Cars - Scarborough"),
+  summarize_icc(Duplicates_Scarborough, "total_peds_TMC", "total_peds_Miovision", "Pedestrians - Scarborough"),
+  summarize_icc(Duplicates_Scarborough, "total_bike_TMC", "total_bike_Miovision", "Cyclists - Scarborough"),
+  
+  ## Toronto
+  summarize_icc(Duplicates_Toronto,     "total_cars_TMC", "total_cars_Miovision", "Cars - Toronto"),
+  summarize_icc(Duplicates_Toronto, "total_peds_TMC", "total_peds_Miovision", "Pedestrians - Toronto"),
+  summarize_icc(Duplicates_Toronto, "total_bike_TMC", "total_bike_Miovision", "Cyclists - Toronto")
+  
+)
+# View(icc_summary)
+
+icc_summary <- icc_summary %>%
+  # 1. Separate "Cars – AM Peak" into two columns: Mode and Subgroup
+  separate(Group, into = c("Mode", "Subgroup"), sep = "\\s*[-–—]\\s*") %>% # instea of " - ", we used this for sepearotor as used - is the codes are not the standard dash probably and R cannot recognize it.
+  
+    mutate(
+    Mode = factor(Mode, levels = c("Cars", "Pedestrians", "Cyclists")),
+    Subgroup = factor(
+      Subgroup,
+      levels = c("Total", "AM Peak", "PM Peak", "Weekday", "Weekend",
+
+                 "Etobicoke", "North York", "Scarborough", "Toronto")
+
+)) %>% 
+  
+  # 2. Pivot ICC Type into side-by-side columns
+  pivot_wider(
+    names_from = `ICC Type`,
+    values_from = `ICC (95% CI)`
+  ) %>%
+  
+  # 3. Rename columns for clarity
+  rename(
+    `Absolute Agreement (95% CI)` = `Absolute agreement`,
+    `Consistency (95% CI)` = `Consistency`
+  ) %>% 
+  arrange(Mode, Subgroup)
+# View(icc_summary)
+
+# Export this
+# write_csv(icc_summary, '/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/ICC/icc_summary.csv')
+```
+
+# Map of intersections with Counters 
+
+df_merged has 1,671 rows, so reduce it to the 50 unique locations first:
+
+```{r}
+intersections <- df_merged %>%
+  filter(!is.na(Long_TMC), !is.na(Lat_TMC)) %>%
+  group_by(Location_Miovision) %>%
+  slice(1) %>%
+  ungroup() %>%
+  select(Location_Miovision, Long_TMC, Lat_TMC, AREA_NAME) %>%
+  st_as_sf(coords = c("Long_TMC", "Lat_TMC"), crs = 4326, remove = FALSE)
+
+nrow(intersections) #50
+```
+
+Project to a local CRS to get an accurate scale bar 
+
+```{r}
+crs_toronto <- 2952   # NAD83(CSRS) / Ontario MTM zone 10; 32617 (UTM 17N) also works
+
+tor_bound_p <- st_transform(tor_bound, crs_toronto)
+int_p       <- st_transform(intersections, crs_toronto)
+```
+
+Usig Open Street Map as a basemap, plot the Toronto boundary and the intersections with counters. Use different colors for each region.
+
+```{r}
+region_cols <- c(
+  "ETOBICOKE"   = "#A6CEE3",
+  "NORTH YORK"  = "#B2DF8A",
+  "TORONTO"     = "#FDBF6F",
+  "SCARBOROUGH" = "#CAB2D6",
+  "YORK"        = "grey90",
+  "EAST YORK"   = "grey90"
+)
+
+ggplot() +
+  annotation_map_tile(type = "osm",
+                      zoom = 11,            # forces the zoom; use 12 for more street detail
+                      progress = "none",
+                      ) +
+  
+  annotate(
+    "rect",
+    xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf,
+    fill = "white", alpha = 0.45
+  ) +  # this makes the basemap lighter so the points and boundaries are more visible
+
+  geom_sf(data = tor_bound_p,
+          aes(fill = AREA_NAME),
+          color = "grey25",                 # darker boundary so regions stay readable
+          linewidth = 0.6,
+          alpha = 0.15) +                   # low alpha lets the streets show through
+
+  geom_sf(data = int_p,
+          shape = 21, fill = "black", color = "white",
+          size = 2.4, stroke = 0.6) +
+
+  scale_fill_manual(values = region_cols,
+                    name = "Region",
+                    breaks = c("ETOBICOKE", "TORONTO", "NORTH YORK", "SCARBOROUGH"),
+                    labels = c("ETOBICOKE", "TORONTO", "NORTH YORK", "SCARBOROUGH")) +
+
+  annotation_scale(location = "bl", width_hint = 0.25) +
+  annotation_north_arrow(location = "tr",
+                         style = north_arrow_fancy_orienteering(),
+                         height = unit(1.2, "cm"), width = unit(1.2, "cm")) +
+
+  theme_void(base_size = 10) +
+  theme(legend.position = "right")
+
+ggsave("/Users/omidrezasadrmanesh/Desktop/TMU/PROJECTS/VOLUME2/Outputs/Study_Area.jpeg", 
+       width = 7, 
+       height = 5, 
+       dpi = 600, 
+       bg = "white")
+```
+
