@@ -30,7 +30,7 @@ ArcGIS spatial matching (TMC vs. Miovision Data.aprx)
 
 ------------------------------------------------------------------------
 
-## Data access {#data-access}
+## Data access
 
 ### Temporary turning movement counts (T-TMC)
 
@@ -54,7 +54,7 @@ To replicate the full analysis, please contact the City of Toronto, **Transporta
 ### Other input files
 
 | File | Description | Availability |
-|----|----|----|
+|------------------------|------------------------|------------------------|
 | `intersections.csv` | Miovision intersection locations | Private (Miovision data; see above) |
 | `miovision_tmu_tmc.csv` | Miovision counts | Private (see above) |
 | `location_info.xlsx`, `location_info1.xlsx` | [Describe: e.g., location identifiers and coordinates used for matching] | [Public / Private] |
@@ -153,7 +153,7 @@ To replicate the full analysis, please contact the City of Toronto, **Transporta
 ## What can be reproduced with public data only
 
 | Steps | Can be run with public data? |
-|----|----|
+|------------------------------------|------------------------------------|
 | 1 | Yes |
 | 2 to 6 | No. These need the Miovision data, available from the City of Toronto Transportation Data & Analytics division |
 
