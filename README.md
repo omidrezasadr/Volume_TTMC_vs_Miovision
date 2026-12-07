@@ -1,6 +1,6 @@
 # Assessing the Reliability of Road User Volume Counts in Toronto, Canada
 
-This study evaluated the level of agreement and reliability between car, pedestrian, and cyclist volumes recorded by temporary turning movement counts (T-TMC) and permanent Miovision cameras in Toronto, and whether patterns differ by by region, time of day, and day of week.
+This study evaluated the level of agreement and reliability between car, pedestrian, and cyclist volumes recorded by temporary turning movement counts (T-TMC) and permanent Miovision cameras in Toronto, and whether these patterns differred by by region, time of day, and day of week.
 
 ------------------------------------------------------------------------
 
